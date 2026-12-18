@@ -58,12 +58,21 @@ _QUESTIONS = (
         r"(?:am i|is (?:my|the) (?:computer|laptop|machine)) on (?:ac|external|wall) power",
         r"is (?:ac|external|wall) power connected",
     )),
+    ('dnd', (
+        r"is (?:do not disturb|dnd)(?: mode)? (?:on|off|enabled|active)",
+        r"(?:if|whether) (?:do not disturb|dnd)(?: mode)? is (?:on|off|enabled|active)",
+    )),
+    ('mic_mute', (
+        r"is (?:my|the) (?:(?:default|input) )?(?:microphone|mic)(?: input)? muted",
+        r"is (?:my|the) (?:microphone|mic) input muted",
+        r"(?:if|whether) (?:my|the) (?:(?:default|input) )?(?:microphone|mic)(?: input)? is muted",
+    )),
 )
 _QUESTIONS = tuple((kind, tuple(re.compile(pattern) for pattern in patterns))
                    for kind, patterns in _QUESTIONS)
+# Recognized live questions that still lack a reviewed readback. Keep them out
+# of the learned reply bank so a model guess cannot be replayed as current state.
 _OTHER_LIVE_QUESTIONS = tuple(re.compile(pattern) for pattern in (
-    r"is (?:do not disturb|dnd)(?: mode)? (?:on|off|enabled|active)",
-    r"(?:if|whether) (?:do not disturb|dnd)(?: mode)? is (?:on|off|enabled|active)",
     r"how(?: is|'s) (?:my|the) (?:computer|machine|laptop|system) doing",
     r"what(?: is|'s) (?:my|the) (?:current )?(?:computer|machine|laptop|system) (?:status|state)",
     r"is (?:my|the) (?:wifi|wi-fi|internet|network) (?:connected|online)",
@@ -108,8 +117,8 @@ def _command(argv):
         return None
 
 
-def read_output_volume():
-    value = _command(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'])
+def _read_wpctl_volume(target):
+    value = _command(['wpctl', 'get-volume', target])
     match = _VOLUME.fullmatch(value) if value is not None else None
     if not match:
         return None
@@ -117,6 +126,21 @@ def read_output_volume():
     if level > 10:
         return None
     return round(level * 100), bool(match[2])
+
+
+def read_output_volume():
+    return _read_wpctl_volume('@DEFAULT_AUDIO_SINK@')
+
+
+def read_input_volume():
+    """Default microphone level and mute flag from PipeWire/WirePlumber."""
+    return _read_wpctl_volume('@DEFAULT_AUDIO_SOURCE@')
+
+
+def read_dnd_state():
+    """Return exact 'on'/'off' from Omarchy's notification helper, else None."""
+    value = _command(['omarchy', 'shell', 'notifications', 'dndState'])
+    return value if value in {'on', 'off'} else None
 
 
 def read_power_profile():
@@ -215,6 +239,8 @@ def reply(message):
     source_id, source_label = {
         'volume': ('desktop.audio-output', 'Audio output'),
         'mute': ('desktop.audio-output', 'Audio output'),
+        'mic_mute': ('desktop.microphone', 'Microphone'),
+        'dnd': ('desktop.do-not-disturb', 'Do Not Disturb'),
         'profile': ('desktop.power-profile', 'Power profile'),
         'power_saver': ('desktop.power-profile', 'Power profile'),
         'battery': ('desktop.battery', 'Battery'),
@@ -233,6 +259,22 @@ def reply(message):
             text = f'Output volume is {reading[0]}%.'
             if reading[1]:
                 text += ' It is muted.'
+    elif kind == 'mic_mute':
+        reading = read_input_volume()
+        if reading is None:
+            unknown = True
+            text = 'I cannot read the current microphone mute state right now.'
+        else:
+            text = ('The default microphone is muted.' if reading[1]
+                    else 'The default microphone is not muted.')
+    elif kind == 'dnd':
+        state = read_dnd_state()
+        if state is None:
+            unknown = True
+            text = 'I cannot read the current Do Not Disturb state right now.'
+        else:
+            text = ('Do Not Disturb is on.' if state == 'on'
+                    else 'Do Not Disturb is off.')
     elif kind in {'profile', 'power_saver'}:
         profile = read_power_profile()
         if profile is None:

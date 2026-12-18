@@ -61,20 +61,42 @@ class LearningIntegration(unittest.TestCase):
         self.effects.assert_not_called()
 
     def test_other_live_machine_question_never_replays_or_learns_a_snapshot(self):
-        phrase = 'Is do not disturb on?'
+        # Wi-Fi still lacks a reviewed readback, so keep it out of the reply bank.
+        phrase = 'Is my Wi-Fi connected?'
         ticket = learned.begin(self.base, phrase)
         learned.complete(self.base, phrase, ticket,
-                         {'text': 'Do Not Disturb is off.', 'emote': 'reading', 'action': ''},
+                         {'text': 'Your Wi-Fi is connected.', 'emote': 'reading', 'action': ''},
                          brain.controls())
-        self.model.return_value = answer('I cannot verify the current notification state.')
+        self.model.return_value = answer('I cannot verify the current network state.')
         first = brain.chat(phrase)
         second = brain.chat(phrase)
         self.assertEqual(first['route'], 'model')
         self.assertEqual(second['route'], 'model')
-        self.assertNotIn('Do Not Disturb is off.', first['text'] + second['text'])
+        self.assertNotIn('Your Wi-Fi is connected.', first['text'] + second['text'])
         self.assertNotIn('learnedKind', first)
         self.assertNotIn('learnedKind', second)
         self.assertEqual(self.model.call_count, 2)
+        self.effects.assert_not_called()
+
+    def test_dnd_and_microphone_status_use_fresh_local_readbacks(self):
+        with patch('machine_status.read_dnd_state', side_effect=['on', 'off']) as dnd, \
+                patch('machine_status.read_input_volume',
+                      side_effect=[(40, True), (55, False)]) as mic:
+            first = brain.chat('Is do not disturb on?')
+            second = brain.chat('Is do not disturb on?')
+            muted = brain.chat('Is my microphone muted?')
+            open_mic = brain.chat('Is my microphone muted?')
+        self.assertEqual(first['text'], 'Do Not Disturb is on.')
+        self.assertEqual(second['text'], 'Do Not Disturb is off.')
+        self.assertEqual(muted['text'], 'The default microphone is muted.')
+        self.assertEqual(open_mic['text'], 'The default microphone is not muted.')
+        for reply in (first, second, muted, open_mic):
+            self.assertEqual(reply['route'], 'local')
+            self.assertEqual(reply['evidence']['status'], 'verified')
+            self.assertNotIn('learnedKind', reply)
+        self.assertEqual(dnd.call_count, 2)
+        self.assertEqual(mic.call_count, 2)
+        self.model.assert_not_called()
         self.effects.assert_not_called()
 
     def test_action_repeat_is_fresh_run_proposal_not_execution(self):

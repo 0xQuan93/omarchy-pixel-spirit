@@ -32,6 +32,11 @@ class QuestionTests(unittest.TestCase):
             'Can you tell me if my laptop is charging?': 'charging',
             'Am I plugged in?': 'external',
             'Is my computer on AC power?': 'external',
+            'Is do not disturb on?': 'dnd',
+            'Could you tell me if DND is active?': 'dnd',
+            'Is my microphone muted?': 'mic_mute',
+            'Is the default mic muted?': 'mic_mute',
+            'Can you tell me if my microphone input is muted?': 'mic_mute',
         }
         for phrase, kind in examples.items():
             with self.subTest(phrase=phrase):
@@ -40,33 +45,38 @@ class QuestionTests(unittest.TestCase):
     def test_commands_hypotheticals_history_and_other_sources_do_not_probe(self):
         for phrase in (
             'Turn my volume down', 'Mute my speakers', 'Enable power saver',
+            'Mute my microphone', 'Turn on do not disturb',
             'If I ask what my volume is, answer me',
             'What was my volume yesterday?',
             'What would my battery level be after an hour?',
             'Explain what power saver does',
-            'Is my microphone muted?',
             'What is my volume and turn it down?',
             'Is my laptop charging; open a terminal',
             'Tell me what my battery level was',
             'Could you tell me what my volume was yesterday?',
+            'If DND is on, pause music',
         ):
             with self.subTest(phrase=phrase), patch.object(status, 'read_output_volume') as volume, \
+                    patch.object(status, 'read_input_volume') as mic, \
+                    patch.object(status, 'read_dnd_state') as dnd, \
                     patch.object(status, 'read_power_profile') as profile, \
                     patch.object(status, 'read_power_supplies') as supplies:
                 self.assertIsNone(status.reply(phrase))
                 volume.assert_not_called()
+                mic.assert_not_called()
+                dnd.assert_not_called()
                 profile.assert_not_called()
                 supplies.assert_not_called()
 
     def test_other_live_questions_are_non_replayable_without_overmatching(self):
-        for phrase in ('Is do not disturb on?', 'Could you tell me if DND is active?',
-                       'How is my computer doing?', 'Is my Wi-Fi connected?',
-                       'What app is active?'):
+        for phrase in ('How is my computer doing?', 'Is my Wi-Fi connected?',
+                       'What app is active?', 'What is my current machine status?'):
             with self.subTest(phrase=phrase):
                 self.assertTrue(status.requires_freshness(phrase))
                 self.assertIsNone(status.question_kind(phrase))
         for phrase in ('Turn on do not disturb', 'How was my computer doing yesterday?',
-                       'If DND is on, pause music', 'Explain Wi-Fi connections'):
+                       'If DND is on, pause music', 'Explain Wi-Fi connections',
+                       'Mute my microphone'):
             with self.subTest(phrase=phrase):
                 self.assertFalse(status.requires_freshness(phrase))
 
@@ -114,6 +124,47 @@ class ReadbackTests(unittest.TestCase):
         self.assertEqual(absent['evidence']['status'], 'unknown')
         self.assertEqual(plugged['evidence']['status'], 'verified')
         self.assertEqual(plugged['evidence']['sourceId'], 'desktop.external-power')
+
+    def test_microphone_mute_uses_default_input_readback(self):
+        with patch.object(status.subprocess, 'run') as run:
+            run.return_value.stdout = 'Volume: 0.55 [MUTED]\n'
+            muted = status.reply('Is my microphone muted?')
+            self.assertEqual(muted['text'], 'The default microphone is muted.')
+            self.assertEqual(muted['evidence']['sourceId'], 'desktop.microphone')
+            self.assertEqual(muted['evidence']['status'], 'verified')
+            run.assert_called_with(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@'],
+                                   capture_output=True, text=True, timeout=2, check=True)
+            run.return_value.stdout = 'Volume: 0,40\n'
+            open_mic = status.reply('Is the default mic muted?')
+            self.assertEqual(open_mic['text'], 'The default microphone is not muted.')
+            self.assertEqual(open_mic['evidence']['status'], 'verified')
+            run.return_value.stdout = 'unexpected'
+            unknown = status.reply('Is my microphone muted?')
+            self.assertIn('cannot read', unknown['text'])
+            self.assertEqual(unknown['evidence']['status'], 'unknown')
+            run.side_effect = FileNotFoundError('wpctl')
+            self.assertIn('cannot read', status.reply('Is my microphone muted?')['text'])
+
+    def test_dnd_state_requires_exact_on_or_off(self):
+        with patch.object(status.subprocess, 'run') as run:
+            run.return_value.stdout = 'on\n'
+            enabled = status.reply('Is do not disturb on?')
+            self.assertEqual(enabled['text'], 'Do Not Disturb is on.')
+            self.assertEqual(enabled['evidence']['sourceId'], 'desktop.do-not-disturb')
+            self.assertEqual(enabled['evidence']['status'], 'verified')
+            run.assert_called_with(['omarchy', 'shell', 'notifications', 'dndState'],
+                                   capture_output=True, text=True, timeout=2, check=True)
+            run.return_value.stdout = 'off\n'
+            disabled = status.reply('Could you tell me if DND is active?')
+            self.assertEqual(disabled['text'], 'Do Not Disturb is off.')
+            self.assertEqual(disabled['evidence']['status'], 'verified')
+            for sample in ('quiet', 'true', 'ON', 'off\non', ''):
+                run.return_value.stdout = sample
+                unknown = status.reply('Is do not disturb on?')
+                self.assertIn('cannot read', unknown['text'])
+                self.assertEqual(unknown['evidence']['status'], 'unknown')
+            run.side_effect = subprocess.TimeoutExpired('omarchy', 2)
+            self.assertIn('cannot read', status.reply('Is do not disturb on?')['text'])
 
     def test_power_profile_known_and_unavailable(self):
         with patch.object(status.subprocess, 'run') as run:
