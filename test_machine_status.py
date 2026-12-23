@@ -37,6 +37,11 @@ class QuestionTests(unittest.TestCase):
             'Is my microphone muted?': 'mic_mute',
             'Is the default mic muted?': 'mic_mute',
             'Can you tell me if my microphone input is muted?': 'mic_mute',
+            'What is my current brightness?': 'brightness',
+            "What's the screen brightness at?": 'brightness',
+            'Please, what is my display brightness?': 'brightness',
+            'Could you tell me what my monitor brightness is?': 'brightness',
+            'How bright is my screen?': 'brightness',
         }
         for phrase, kind in examples.items():
             with self.subTest(phrase=phrase):
@@ -46,8 +51,10 @@ class QuestionTests(unittest.TestCase):
         for phrase in (
             'Turn my volume down', 'Mute my speakers', 'Enable power saver',
             'Mute my microphone', 'Turn on do not disturb',
+            'Set brightness to 40%', 'Dim the screen',
             'If I ask what my volume is, answer me',
             'What was my volume yesterday?',
+            'What was my brightness yesterday?',
             'What would my battery level be after an hour?',
             'Explain what power saver does',
             'What is my volume and turn it down?',
@@ -59,12 +66,14 @@ class QuestionTests(unittest.TestCase):
             with self.subTest(phrase=phrase), patch.object(status, 'read_output_volume') as volume, \
                     patch.object(status, 'read_input_volume') as mic, \
                     patch.object(status, 'read_dnd_state') as dnd, \
+                    patch.object(status, 'read_display_brightness') as brightness, \
                     patch.object(status, 'read_power_profile') as profile, \
                     patch.object(status, 'read_power_supplies') as supplies:
                 self.assertIsNone(status.reply(phrase))
                 volume.assert_not_called()
                 mic.assert_not_called()
                 dnd.assert_not_called()
+                brightness.assert_not_called()
                 profile.assert_not_called()
                 supplies.assert_not_called()
 
@@ -144,6 +153,26 @@ class ReadbackTests(unittest.TestCase):
             self.assertEqual(unknown['evidence']['status'], 'unknown')
             run.side_effect = FileNotFoundError('wpctl')
             self.assertIn('cannot read', status.reply('Is my microphone muted?')['text'])
+
+    def test_display_brightness_uses_omarchy_helper(self):
+        with patch.object(status.subprocess, 'run') as run:
+            run.return_value.stdout = '60\n'
+            reading = status.reply('What is my current brightness?')
+            self.assertEqual(reading['text'], 'Screen brightness is 60%.')
+            self.assertEqual(reading['evidence']['sourceId'], 'desktop.brightness')
+            self.assertEqual(reading['evidence']['status'], 'verified')
+            run.assert_called_with(['omarchy', 'brightness', 'display'],
+                                   capture_output=True, text=True, timeout=2, check=True)
+            run.return_value.stdout = '0\n'
+            self.assertEqual(status.reply('How bright is my screen?')['text'],
+                             'Screen brightness is 0%.')
+            for sample in ('', '60%', '60.0', '101', '-1', 'bright', '60\n61'):
+                run.return_value.stdout = sample
+                unknown = status.reply('What is my screen brightness?')
+                self.assertIn('cannot read', unknown['text'])
+                self.assertEqual(unknown['evidence']['status'], 'unknown')
+            run.side_effect = subprocess.TimeoutExpired('omarchy', 2)
+            self.assertIn('cannot read', status.reply('What is my brightness?')['text'])
 
     def test_dnd_state_requires_exact_on_or_off(self):
         with patch.object(status.subprocess, 'run') as run:
