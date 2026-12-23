@@ -3,6 +3,7 @@ import re
 from decimal import Decimal
 import shutil
 import subprocess
+from machine_status import read_display_brightness
 from smart_commands import normalize
 
 
@@ -38,7 +39,7 @@ def resolve(action):
 def execute(action):
     argv = resolve(action)
     _, kind, amount = action.split(':')
-    verification = 'state' if kind == 'volume' else 'process'
+    verification = 'state'
     def failed(text):
         return {'text': text, 'action': '', 'emote': 'reading', 'route': 'local',
                 'ok': False, 'status': 'failed', 'verification': verification,
@@ -50,9 +51,14 @@ def execute(action):
     except (OSError, subprocess.SubprocessError):
         return failed(f'The {kind} command did not finish successfully. The requested state is unconfirmed.')
     if kind == 'brightness':
-        return {'text': f'Brightness command finished ({amount}%).', 'action': '',
+        level = read_display_brightness()
+        if level is None:
+            return failed('The brightness command finished, but I could not confirm the requested level.')
+        if level != int(amount):
+            return failed('The brightness command finished, but the requested level was not confirmed. Check Display settings.')
+        return {'text': f'Brightness confirmed at {amount}%.', 'action': '',
                 'emote': 'working', 'route': 'local', 'ok': True,
-                'status': 'completed', 'verification': 'process'}
+                'status': 'verified', 'verification': 'state', 'verified': True}
     try:
         result = subprocess.run(['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'],
                                 capture_output=True, text=True, timeout=2, check=True)
@@ -77,7 +83,7 @@ def catalogue():
             'availabilityReason': '' if available else tool + ' is not installed.',
             'sourceId': 'desktop.' + kind,
             'sourceLabel': 'Volume' if kind == 'volume' else 'Screen brightness',
-            'operation': 'set', 'verification': 'state' if kind == 'volume' else 'process',
+            'operation': 'set', 'verification': 'state',
             'planSafe': True, 'group': group,
             'description': f'Use an exact percentage ({minimum}–100).',
             'examples': [f'set {kind} to 50 percent'], 'phraseCount': 0})

@@ -54,15 +54,29 @@ class PercentageControls(unittest.TestCase):
    with patch.object(controls.shutil,'which',return_value='/tool'),patch.object(controls.subprocess,'run',side_effect=effects):
     reply=controls.execute('param:volume:25')
     self.assertFalse(reply['ok']);self.assertEqual(reply['status'],'failed')
- def test_brightness_receipt_reports_process_completion_only(self):
-  with patch.object(controls.shutil,'which',return_value='/tool'),patch.object(controls.subprocess,'run') as run:
+ def test_brightness_receipt_requires_matching_readback(self):
+  with patch.object(controls.shutil,'which',return_value='/tool'), \
+       patch.object(controls.subprocess,'run') as run, \
+       patch.object(controls,'read_display_brightness',return_value=45) as reading:
    reply=controls.execute('param:brightness:45')
    run.assert_called_once_with(['omarchy','brightness','display','45%'],capture_output=True,text=True,timeout=12,check=True)
-   self.assertEqual(reply['text'],'Brightness command finished (45%).')
-   self.assertEqual(reply['verification'],'process');self.assertEqual(reply['status'],'completed');self.assertNotIn('verified',reply)
+   reading.assert_called_once_with()
+   self.assertEqual(reply['text'],'Brightness confirmed at 45%.')
+   self.assertTrue(reply['verified']);self.assertEqual(reply['verification'],'state');self.assertEqual(reply['status'],'verified')
+  with patch.object(controls.shutil,'which',return_value='/tool'), \
+       patch.object(controls.subprocess,'run',return_value=SimpleNamespace(stdout='')), \
+       patch.object(controls,'read_display_brightness',return_value=40):
+   mismatch=controls.execute('param:brightness:45')
+   self.assertFalse(mismatch['ok']);self.assertFalse(mismatch['verified']);self.assertEqual(mismatch['status'],'failed')
+   self.assertIn('not confirmed',mismatch['text'])
+  with patch.object(controls.shutil,'which',return_value='/tool'), \
+       patch.object(controls.subprocess,'run',return_value=SimpleNamespace(stdout='')), \
+       patch.object(controls,'read_display_brightness',return_value=None):
+   unread=controls.execute('param:brightness:45')
+   self.assertFalse(unread['ok']);self.assertIn('could not confirm',unread['text'])
  def test_catalogue_reports_sources_verification_and_missing_tools(self):
   with patch.object(controls.shutil,'which',return_value=None):entries=controls.catalogue()
-  self.assertEqual([e['verification'] for e in entries],['state','process'])
+  self.assertEqual([e['verification'] for e in entries],['state','state'])
   for entry in entries:
    self.assertFalse(entry['available']);self.assertTrue(entry['availabilityReason']);self.assertTrue(entry['planSafe']);self.assertTrue(entry['sourceLabel'])
 if __name__=='__main__':unittest.main()

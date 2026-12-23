@@ -67,6 +67,12 @@ _QUESTIONS = (
         r"is (?:my|the) (?:microphone|mic) input muted",
         r"(?:if|whether) (?:my|the) (?:(?:default|input) )?(?:microphone|mic)(?: input)? is muted",
     )),
+    ('brightness', (
+        r"what(?: is|'s) (?:my|the) (?:current )?(?:(?:screen|display|monitor) )?brightness(?: (?:level|percentage))?(?: at)?",
+        r"what (?:my|the) (?:current )?(?:(?:screen|display|monitor) )?brightness(?: (?:level|percentage))? is",
+        r"what (?:level|percentage) is (?:my|the) (?:(?:screen|display|monitor) )?brightness(?: at)?",
+        r"how bright is (?:my|the) (?:screen|display|monitor)",
+    )),
 )
 _QUESTIONS = tuple((kind, tuple(re.compile(pattern) for pattern in patterns))
                    for kind, patterns in _QUESTIONS)
@@ -146,6 +152,15 @@ def read_dnd_state():
 def read_power_profile():
     value = _command(['powerprofilesctl', 'get'])
     return value if value in {'balanced', 'performance', 'power-saver'} else None
+
+
+def read_display_brightness():
+    """Focused-display brightness percent from Omarchy's reviewed helper."""
+    value = _command(['omarchy', 'brightness', 'display'])
+    if value is None or not value.isdecimal():
+        return None
+    level = int(value)
+    return level if 0 <= level <= 100 else None
 
 
 def _attribute(path):
@@ -241,6 +256,7 @@ def reply(message):
         'mute': ('desktop.audio-output', 'Audio output'),
         'mic_mute': ('desktop.microphone', 'Microphone'),
         'dnd': ('desktop.do-not-disturb', 'Do Not Disturb'),
+        'brightness': ('desktop.brightness', 'Screen brightness'),
         'profile': ('desktop.power-profile', 'Power profile'),
         'power_saver': ('desktop.power-profile', 'Power profile'),
         'battery': ('desktop.battery', 'Battery'),
@@ -275,6 +291,13 @@ def reply(message):
         else:
             text = ('Do Not Disturb is on.' if state == 'on'
                     else 'Do Not Disturb is off.')
+    elif kind == 'brightness':
+        level = read_display_brightness()
+        if level is None:
+            unknown = True
+            text = 'I cannot read the current screen brightness right now.'
+        else:
+            text = f'Screen brightness is {level}%.'
     elif kind in {'profile', 'power_saver'}:
         profile = read_power_profile()
         if profile is None:

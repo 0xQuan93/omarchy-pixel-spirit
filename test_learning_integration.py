@@ -99,6 +99,25 @@ class LearningIntegration(unittest.TestCase):
         self.model.assert_not_called()
         self.effects.assert_not_called()
 
+    def test_brightness_status_overrides_old_learned_answer(self):
+        phrase = 'What is my current brightness?'
+        ticket = learned.begin(self.base, phrase)
+        learned.complete(self.base, phrase, ticket,
+                         {'text': 'Your brightness is 10%.', 'emote': 'reading', 'action': ''},
+                         brain.controls())
+        with patch('machine_status.read_display_brightness', side_effect=[55, 80]) as reading:
+            first = brain.chat(phrase)
+            second = brain.chat(phrase)
+        self.assertEqual(first['route'], 'local')
+        self.assertEqual(first['text'], 'Screen brightness is 55%.')
+        self.assertEqual(second['text'], 'Screen brightness is 80%.')
+        self.assertEqual(first['evidence']['sourceId'], 'desktop.brightness')
+        self.assertEqual(reading.call_count, 2)
+        self.assertNotIn('10%', first['text'] + second['text'])
+        self.assertNotIn('learnedKind', first)
+        self.model.assert_not_called()
+        self.effects.assert_not_called()
+
     def test_action_repeat_is_fresh_run_proposal_not_execution(self):
         self.model.return_value=answer(action='mute')
         phrase='Would you help silence this machine?'

@@ -29,5 +29,5 @@ def parameters():
             action=f'param:{kind}:{amount}'
             actions[action]=parameter_commands.resolve(action);labels[action]=f'Set {kind} to {amount}%'
             metadata[action]=dict(sourceId='desktop.volume' if kind=='volume' else 'desktop.brightness',
-                sourceLabel='Volume' if kind=='volume' else 'Screen brightness',operation='set',planSafe=True,verification='state' if kind=='volume' else 'process')
+                sourceLabel='Volume' if kind=='volume' else 'Screen brightness',operation='set',planSafe=True,verification='state')
     return actions,labels,metadata
