@@ -71,12 +71,12 @@ display shape; an expired reading is shown as an earlier reading.
 
 State adapters must return `verified: true` after a bounded readback. They cannot
 claim it merely because a child process exited zero. Portable readbacks include
-default-output/input mute, the selected power profile, exact output volume, and
-focused-display brightness percent via Omarchy’s brightness helper. On-demand
-status questions reuse those same sources for output volume/mute, default
-microphone mute, Do Not Disturb (`on`/`off` only), screen brightness, power
-profile, and battery or external power; anything else stays unknown. Native app
-and panel launches report acceptance.
+default-output/input mute, the selected power profile, Do Not Disturb (`on`/`off`
+only via Omarchy’s notification helper), exact output volume, and focused-display
+brightness percent via Omarchy’s brightness helper. On-demand status questions
+reuse those same sources for output volume/mute, default microphone mute, Do Not
+Disturb, screen brightness, power profile, and battery or external power;
+anything else stays unknown. Native app and panel launches report acceptance.
 
 ## Plans, edits, and recovery
 
