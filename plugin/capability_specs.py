@@ -7,7 +7,10 @@ PLAN_ACTIONS = frozenset({
     'settings_display','keybindings','about','volume_up','volume_down','mute','unmute',
     'brightness_up','brightness_down','dnd_on','dnd_off','power_saver','power_balanced',
 })
-STATE_ACTIONS = frozenset({'mute','unmute','mic_mute','mic_unmute','power_saver','power_balanced'})
+STATE_ACTIONS = frozenset({
+    'mute','unmute','mic_mute','mic_unmute','power_saver','power_balanced',
+    'dnd_on','dnd_off',
+})
 
 def build(actions, labels, availability=None, extra_metadata=None, extra_targets=(), combinations=()):
     from desktop_commands import ASYNC_ACTIONS

@@ -65,8 +65,21 @@ class DesktopVerificationTests(unittest.TestCase):
                     invoke.return_value.stdout = other
                     self.assertFalse(verify(action, invoke=invoke))
 
+    def test_dnd_uses_independent_notification_state_readback(self):
+        for action, expected in (('dnd_on', 'on'), ('dnd_off', 'off')):
+            with self.subTest(action=action):
+                invoke = Mock(return_value=subprocess.CompletedProcess([], 0, expected + '\n'))
+                self.assertTrue(verify(action, invoke=invoke))
+                invoke.assert_called_once_with(
+                    ['omarchy', 'shell', 'notifications', 'dndState'],
+                    capture_output=True, text=True, timeout=2, check=True)
+                for other in ('off' if expected == 'on' else 'on', 'quiet', 'true',
+                              'ON', 'off\non', '', 'enabled', 'disabled'):
+                    invoke.return_value.stdout = other
+                    self.assertFalse(verify(action, invoke=invoke))
+
     def test_timeout_and_command_failures_are_not_reported_as_verified(self):
-        for action in ('mute', 'mic_unmute', 'power_saver'):
+        for action in ('mute', 'mic_unmute', 'power_saver', 'dnd_on'):
             for exception in (subprocess.TimeoutExpired(['fixed-command'], 2),
                               subprocess.CalledProcessError(1, ['fixed-command']),
                               FileNotFoundError('Missing tool')):
@@ -80,6 +93,7 @@ class DesktopVerificationTests(unittest.TestCase):
         for action in ('', 'volume_up', 'mute; shutdown now',
                        'mic_mute $(touch /tmp/unwanted)', 'mute\nwhoami',
                        '--help', 'power_balanced --profile performance',
+                       'dnd_on; rm -rf /', 'dnd_toggle',
                        '@DEFAULT_AUDIO_SOURCE@', 'MUTE', 'mute '):
             with self.subTest(action=action):
                 invoke = Mock()

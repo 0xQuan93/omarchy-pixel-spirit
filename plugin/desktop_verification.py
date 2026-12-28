@@ -12,4 +12,9 @@ def verify(action, invoke=subprocess.run):
     if action in {'power_saver','power_balanced'}:
         result=invoke(['powerprofilesctl','get'],capture_output=True,text=True,timeout=2,check=True)
         return result.stdout.strip() == ('power-saver' if action=='power_saver' else 'balanced')
+    if action in {'dnd_on','dnd_off'}:
+        # Independent of setDnd's acknowledgment: require the live notification state.
+        result=invoke(['omarchy','shell','notifications','dndState'],
+                      capture_output=True,text=True,timeout=2,check=True)
+        return result.stdout.strip() == ('on' if action=='dnd_on' else 'off')
     return False
