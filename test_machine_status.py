@@ -42,6 +42,12 @@ class QuestionTests(unittest.TestCase):
             'Please, what is my display brightness?': 'brightness',
             'Could you tell me what my monitor brightness is?': 'brightness',
             'How bright is my screen?': 'brightness',
+            'Is night light on?': 'nightlight',
+            'Is the nightlight filter active?': 'nightlight',
+            'Could you tell me if night light is enabled?': 'nightlight',
+            'Is Bluetooth on?': 'bluetooth',
+            'Is my bluetooth radio powered?': 'bluetooth',
+            'Can you tell me if Bluetooth is off?': 'bluetooth',
         }
         for phrase, kind in examples.items():
             with self.subTest(phrase=phrase):
@@ -52,6 +58,7 @@ class QuestionTests(unittest.TestCase):
             'Turn my volume down', 'Mute my speakers', 'Enable power saver',
             'Mute my microphone', 'Turn on do not disturb',
             'Set brightness to 40%', 'Dim the screen',
+            'Turn on night light', 'Turn off bluetooth',
             'If I ask what my volume is, answer me',
             'What was my volume yesterday?',
             'What was my brightness yesterday?',
@@ -62,11 +69,14 @@ class QuestionTests(unittest.TestCase):
             'Tell me what my battery level was',
             'Could you tell me what my volume was yesterday?',
             'If DND is on, pause music',
+            'If night light is on, dim the screen',
         ):
             with self.subTest(phrase=phrase), patch.object(status, 'read_output_volume') as volume, \
                     patch.object(status, 'read_input_volume') as mic, \
                     patch.object(status, 'read_dnd_state') as dnd, \
                     patch.object(status, 'read_display_brightness') as brightness, \
+                    patch.object(status, 'read_nightlight_state') as nightlight, \
+                    patch.object(status, 'read_bluetooth_power') as bluetooth, \
                     patch.object(status, 'read_power_profile') as profile, \
                     patch.object(status, 'read_power_supplies') as supplies:
                 self.assertIsNone(status.reply(phrase))
@@ -74,6 +84,8 @@ class QuestionTests(unittest.TestCase):
                 mic.assert_not_called()
                 dnd.assert_not_called()
                 brightness.assert_not_called()
+                nightlight.assert_not_called()
+                bluetooth.assert_not_called()
                 profile.assert_not_called()
                 supplies.assert_not_called()
 
@@ -85,7 +97,7 @@ class QuestionTests(unittest.TestCase):
                 self.assertIsNone(status.question_kind(phrase))
         for phrase in ('Turn on do not disturb', 'How was my computer doing yesterday?',
                        'If DND is on, pause music', 'Explain Wi-Fi connections',
-                       'Mute my microphone'):
+                       'Mute my microphone', 'Turn on night light', 'Switch on bluetooth'):
             with self.subTest(phrase=phrase):
                 self.assertFalse(status.requires_freshness(phrase))
 
@@ -194,6 +206,61 @@ class ReadbackTests(unittest.TestCase):
                 self.assertEqual(unknown['evidence']['status'], 'unknown')
             run.side_effect = subprocess.TimeoutExpired('omarchy', 2)
             self.assertIn('cannot read', status.reply('Is do not disturb on?')['text'])
+
+    def test_nightlight_uses_omarchy_status_helper(self):
+        with patch.object(status.subprocess, 'run') as run:
+            run.return_value.stdout = '{"enabled":true,"temperature":4000}\n'
+            enabled = status.reply('Is night light on?')
+            self.assertEqual(enabled['text'], 'Night light is on.')
+            self.assertEqual(enabled['evidence']['sourceId'], 'desktop.night-light')
+            self.assertEqual(enabled['evidence']['status'], 'verified')
+            run.assert_called_with(['omarchy', 'toggle', 'nightlight', '--status'],
+                                   capture_output=True, text=True, timeout=2, check=True)
+            run.return_value.stdout = '{"enabled":false,"temperature":null}\n'
+            disabled = status.reply('Is the nightlight filter active?')
+            self.assertEqual(disabled['text'], 'Night light is off.')
+            self.assertEqual(disabled['evidence']['status'], 'verified')
+            for sample in ('', 'enabled', '{"enabled":"true"}', '{"temperature":4000}',
+                           '{"enabled":true,"temperature":4000}\n{"enabled":false}',
+                           'true', '{enabled:true}'):
+                run.return_value.stdout = sample
+                unknown = status.reply('Is night light on?')
+                self.assertIn('cannot read', unknown['text'])
+                self.assertEqual(unknown['evidence']['status'], 'unknown')
+            run.side_effect = subprocess.TimeoutExpired('omarchy', 2)
+            self.assertIn('cannot read', status.reply('Is night light on?')['text'])
+
+    def test_bluetooth_power_requires_an_available_adapter(self):
+        with patch.object(status.subprocess, 'run') as run:
+            run.return_value.stdout = (
+                '{"service":"running","available":true,"powered":true,'
+                '"power":"on","controller":null,"controllers":[],"connected":[]}\n')
+            powered = status.reply('Is Bluetooth on?')
+            self.assertEqual(powered['text'], 'Bluetooth is on.')
+            self.assertEqual(powered['evidence']['sourceId'], 'desktop.bluetooth')
+            self.assertEqual(powered['evidence']['status'], 'verified')
+            run.assert_called_with(['omarchy', 'bluetooth', 'status', '--json'],
+                                   capture_output=True, text=True, timeout=2, check=True)
+            run.return_value.stdout = (
+                '{"service":"running","available":true,"powered":false,'
+                '"power":"off","controller":null,"controllers":[],"connected":[]}\n')
+            self.assertEqual(status.reply('Is my bluetooth radio powered?')['text'],
+                             'Bluetooth is off.')
+            for sample in (
+                    '', 'on', '{"power":"on"}',
+                    '{"service":"stopped","available":false,"powered":false,"power":"off",'
+                    '"controller":null,"controllers":[],"connected":[]}',
+                    '{"service":"running","available":false,"powered":false,"power":"off",'
+                    '"controller":null,"controllers":[],"connected":[]}',
+                    '{"service":"running","available":true,"powered":true,"power":"yes",'
+                    '"controller":null,"controllers":[],"connected":[]}',
+                    '[{"power":"on"}]'):
+                run.return_value.stdout = sample
+                unknown = status.reply('Is Bluetooth on?')
+                self.assertIn('cannot read', unknown['text'])
+                self.assertEqual(unknown['evidence']['status'], 'unknown')
+            run.side_effect = FileNotFoundError('omarchy')
+            self.assertIn('cannot read', status.reply('Is Bluetooth on?')['text'])
 
     def test_power_profile_known_and_unavailable(self):
         with patch.object(status.subprocess, 'run') as run:

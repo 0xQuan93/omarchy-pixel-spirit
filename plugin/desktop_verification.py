@@ -17,4 +17,11 @@ def verify(action, invoke=subprocess.run):
         result=invoke(['omarchy','shell','notifications','dndState'],
                       capture_output=True,text=True,timeout=2,check=True)
         return result.stdout.strip() == ('on' if action=='dnd_on' else 'off')
+    if action in {'bluetooth_on','bluetooth_off'}:
+        # Same Omarchy power helper used to set the radio; exit 0 means powered.
+        result=invoke(['omarchy','bluetooth','power','is-on'],
+                      capture_output=True,text=True,timeout=2,check=False)
+        if getattr(result,'returncode',None) not in {0,1}:
+            return False
+        return (result.returncode==0) == (action=='bluetooth_on')
     return False

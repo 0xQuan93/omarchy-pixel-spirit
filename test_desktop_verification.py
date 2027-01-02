@@ -78,8 +78,24 @@ class DesktopVerificationTests(unittest.TestCase):
                     invoke.return_value.stdout = other
                     self.assertFalse(verify(action, invoke=invoke))
 
+    def test_bluetooth_uses_independent_power_is_on_readback(self):
+        for action, code in (('bluetooth_on', 0), ('bluetooth_off', 1)):
+            with self.subTest(action=action):
+                invoke = Mock(return_value=subprocess.CompletedProcess(
+                    ['omarchy', 'bluetooth', 'power', 'is-on'], code, ''))
+                self.assertTrue(verify(action, invoke=invoke))
+                invoke.assert_called_once_with(
+                    ['omarchy', 'bluetooth', 'power', 'is-on'],
+                    capture_output=True, text=True, timeout=2, check=False)
+                opposite = 1 if code == 0 else 0
+                invoke.return_value.returncode = opposite
+                self.assertFalse(verify(action, invoke=invoke))
+                for bad in (2, -1, 127, None):
+                    invoke.return_value.returncode = bad
+                    self.assertFalse(verify(action, invoke=invoke))
+
     def test_timeout_and_command_failures_are_not_reported_as_verified(self):
-        for action in ('mute', 'mic_unmute', 'power_saver', 'dnd_on'):
+        for action in ('mute', 'mic_unmute', 'power_saver', 'dnd_on', 'bluetooth_on'):
             for exception in (subprocess.TimeoutExpired(['fixed-command'], 2),
                               subprocess.CalledProcessError(1, ['fixed-command']),
                               FileNotFoundError('Missing tool')):
@@ -93,8 +109,8 @@ class DesktopVerificationTests(unittest.TestCase):
         for action in ('', 'volume_up', 'mute; shutdown now',
                        'mic_mute $(touch /tmp/unwanted)', 'mute\nwhoami',
                        '--help', 'power_balanced --profile performance',
-                       'dnd_on; rm -rf /', 'dnd_toggle',
-                       '@DEFAULT_AUDIO_SOURCE@', 'MUTE', 'mute '):
+                       'dnd_on; rm -rf /', 'dnd_toggle', 'bluetooth_toggle',
+                       'nightlight_on', '@DEFAULT_AUDIO_SOURCE@', 'MUTE', 'mute '):
             with self.subTest(action=action):
                 invoke = Mock()
                 self.assertFalse(verify(action, invoke=invoke))

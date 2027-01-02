@@ -9,7 +9,7 @@ PLAN_ACTIONS = frozenset({
 })
 STATE_ACTIONS = frozenset({
     'mute','unmute','mic_mute','mic_unmute','power_saver','power_balanced',
-    'dnd_on','dnd_off',
+    'dnd_on','dnd_off','bluetooth_on','bluetooth_off',
 })
 
 def build(actions, labels, availability=None, extra_metadata=None, extra_targets=(), combinations=()):

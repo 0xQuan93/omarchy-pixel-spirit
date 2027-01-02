@@ -5,6 +5,7 @@ command arguments, model call, or saved machine snapshot is involved.
 """
 
 from pathlib import Path
+import json
 import re
 import subprocess
 import time
@@ -72,6 +73,15 @@ _QUESTIONS = (
         r"what (?:my|the) (?:current )?(?:(?:screen|display|monitor) )?brightness(?: (?:level|percentage))? is",
         r"what (?:level|percentage) is (?:my|the) (?:(?:screen|display|monitor) )?brightness(?: at)?",
         r"how bright is (?:my|the) (?:screen|display|monitor)",
+    )),
+    ('nightlight', (
+        r"is (?:night light|nightlight)(?: mode| filter)? (?:on|off|enabled|active)",
+        r"(?:if|whether) (?:night light|nightlight)(?: mode| filter)? is (?:on|off|enabled|active)",
+        r"is (?:the |my )?(?:night light|nightlight)(?: mode| filter)? (?:on|off|enabled|active)",
+    )),
+    ('bluetooth', (
+        r"is (?:my |the )?bluetooth(?: radio)? (?:on|off|enabled|active|powered(?: on)?)",
+        r"(?:if|whether) (?:my |the )?bluetooth(?: radio)? is (?:on|off|enabled|active|powered(?: on)?)",
     )),
 )
 _QUESTIONS = tuple((kind, tuple(re.compile(pattern) for pattern in patterns))
@@ -161,6 +171,47 @@ def read_display_brightness():
         return None
     level = int(value)
     return level if 0 <= level <= 100 else None
+
+
+def read_nightlight_state():
+    """Return exact 'on'/'off' from Omarchy's nightlight status helper, else None."""
+    value = _command(['omarchy', 'toggle', 'nightlight', '--status'])
+    if value is None:
+        return None
+    try:
+        data = json.loads(value)
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    if not isinstance(data, dict) or 'enabled' not in data:
+        return None
+    enabled = data['enabled']
+    if enabled is True:
+        return 'on'
+    if enabled is False:
+        return 'off'
+    return None
+
+
+def read_bluetooth_power():
+    """Return exact 'on'/'off' when Omarchy reports an available adapter, else None."""
+    try:
+        raw = subprocess.run(['omarchy', 'bluetooth', 'status', '--json'],
+                             capture_output=True, text=True, timeout=2,
+                             check=True).stdout.strip()
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        return None
+    if not raw or len(raw) > 65536:
+        return None
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get('service') == 'stopped' or data.get('available') is not True:
+        return None
+    power = data.get('power')
+    return power if power in {'on', 'off'} else None
 
 
 def _attribute(path):
@@ -257,6 +308,8 @@ def reply(message):
         'mic_mute': ('desktop.microphone', 'Microphone'),
         'dnd': ('desktop.do-not-disturb', 'Do Not Disturb'),
         'brightness': ('desktop.brightness', 'Screen brightness'),
+        'nightlight': ('desktop.night-light', 'Night light'),
+        'bluetooth': ('desktop.bluetooth', 'Bluetooth'),
         'profile': ('desktop.power-profile', 'Power profile'),
         'power_saver': ('desktop.power-profile', 'Power profile'),
         'battery': ('desktop.battery', 'Battery'),
@@ -298,6 +351,22 @@ def reply(message):
             text = 'I cannot read the current screen brightness right now.'
         else:
             text = f'Screen brightness is {level}%.'
+    elif kind == 'nightlight':
+        state = read_nightlight_state()
+        if state is None:
+            unknown = True
+            text = 'I cannot read the current night light state right now.'
+        else:
+            text = ('Night light is on.' if state == 'on'
+                    else 'Night light is off.')
+    elif kind == 'bluetooth':
+        power = read_bluetooth_power()
+        if power is None:
+            unknown = True
+            text = 'I cannot read the current Bluetooth power state right now.'
+        else:
+            text = ('Bluetooth is on.' if power == 'on'
+                    else 'Bluetooth is off.')
     elif kind in {'profile', 'power_saver'}:
         profile = read_power_profile()
         if profile is None:
