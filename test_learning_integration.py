@@ -118,6 +118,29 @@ class LearningIntegration(unittest.TestCase):
         self.model.assert_not_called()
         self.effects.assert_not_called()
 
+    def test_nightlight_and_bluetooth_status_use_fresh_local_readbacks(self):
+        with patch('machine_status.read_nightlight_state', side_effect=['on', 'off']) as nightlight, \
+                patch('machine_status.read_bluetooth_power',
+                      side_effect=['on', 'off']) as bluetooth:
+            first = brain.chat('Is night light on?')
+            second = brain.chat('Is night light on?')
+            powered = brain.chat('Is Bluetooth on?')
+            quiet = brain.chat('Is Bluetooth on?')
+        self.assertEqual(first['text'], 'Night light is on.')
+        self.assertEqual(second['text'], 'Night light is off.')
+        self.assertEqual(powered['text'], 'Bluetooth is on.')
+        self.assertEqual(quiet['text'], 'Bluetooth is off.')
+        for reply in (first, second, powered, quiet):
+            self.assertEqual(reply['route'], 'local')
+            self.assertEqual(reply['evidence']['status'], 'verified')
+            self.assertNotIn('learnedKind', reply)
+        self.assertEqual(first['evidence']['sourceId'], 'desktop.night-light')
+        self.assertEqual(powered['evidence']['sourceId'], 'desktop.bluetooth')
+        self.assertEqual(nightlight.call_count, 2)
+        self.assertEqual(bluetooth.call_count, 2)
+        self.model.assert_not_called()
+        self.effects.assert_not_called()
+
     def test_action_repeat_is_fresh_run_proposal_not_execution(self):
         self.model.return_value=answer(action='mute')
         phrase='Would you help silence this machine?'
